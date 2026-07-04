@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Casa de Compra y Venta</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  body { margin: 0; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useRef } = React;
+
+function Icon({ children, size = 16, className = "", style = {} }) {
+  return (
+    <span className={className} style={{ fontSize: size, lineHeight: 1, display: "inline-block", ...style }}>
+      {children}
+    </span>
+  );
+}
+const Camera = (p) => <Icon {...p}>📷</Icon>;
+const Trash2 = (p) => <Icon {...p}>🗑️</Icon>;
+const Search = (p) => <Icon {...p}>🔍</Icon>;
+const Tag = (p) => <Icon {...p}>🏷️</Icon>;
+const X = (p) => <Icon {...p}>✕</Icon>;
+const Loader2 = (p) => <Icon {...p}>⏳</Icon>;
+const ImagePlus = (p) => <Icon {...p}>🖼️</Icon>;
+const Pencil = (p) => <Icon {...p}>✏️</Icon>;
+const LogOut = (p) => <Icon {...p}>🚪</Icon>;
+const ShieldCheck = (p) => <Icon {...p}>🛡️</Icon>;
+const User = (p) => <Icon {...p}>👤</Icon>;
+
+
+const COLORS = {
+  green: "#1F4D3D",
+  greenDark: "#163A2E",
+  paper: "#F7F3E8",
+  paperDark: "#EFE8D6",
+  ink: "#2B2620",
+  mustard: "#D9A441",
+  brick: "#B33F3F",
+  kraft: "#8B5E3C",
+};
+
+const STORAGE_KEY = "catalogo-casa-compraventa";
+const MAX_PHOTOS = 3;
+const ADMIN_PASSWORD = "admin2026"; // clave de demo, cámbiala en el código si quieres otra
+const TASA_SEMANAL = 0.05;
+
+function formatCOP(valor) {
+  const n = Number(valor) || 0;
+  return "$" + n.toLocaleString("es-CO");
+}
+
+function formatFecha(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+function calcularPrestamo(producto) {
+  const inicio = new Date(producto.fecha);
+  const ahora = new Date();
+  const msPorDia = 24 * 60 * 60 * 1000;
+  const dias = Math.max(0, Math.floor((ahora - inicio) / msPorDia));
+  // Se cobra una semana completa de interés apenas se inicia esa semana:
+  // día 7 = 1 semana ($1.050.000 sobre $1.000.000), día 8 = 2 semanas ($1.100.000), etc.
+  const semanas = dias === 0 ? 0 : Math.ceil(dias / 7);
+  const interes = producto.valor * TASA_SEMANAL * semanas;
+  const total = producto.valor + interes;
+  return { semanas, dias, interes, total };
+}
+
+function Stamp({ children, rotate = 0, color = COLORS.brick, big = false }) {
+  return (
+    <span
+      style={{
+        display: "inline-block",
+        transform: `rotate(${rotate}deg)`,
+        border: `2px solid ${color}`,
+        color,
+        fontFamily: "'Space Mono', monospace",
+        fontWeight: 700,
+        letterSpacing: "0.03em",
+        padding: big ? "4px 10px" : "2px 8px",
+        fontSize: big ? "0.95rem" : "1rem",
+        borderRadius: "3px",
+        opacity: 0.9,
+      }}
+    >
+      {children}
+    </span>
+  );
+}
+
+function Badge({ estado }) {
+  const map = {
+    activo: { label: "EN GARANTÍA", color: COLORS.mustard, bg: "#FBF0D9" },
+    recuperado: { label: "RECUPERADO", color: COLORS.green, bg: "#E1EDE7" },
+    vendido: { label: "REMATADO / VENDIDO", color: COLORS.brick, bg: "#F4DCDC" },
+  };
+  const s = map[estado] || map.activo;
+  return (
+    <span
+      style={{
+        background: s.bg,
+        color: s.color,
+        fontFamily: "'Oswald', sans-serif",
+        fontSize: "0.68rem",
+        fontWeight: 600,
+        letterSpacing: "0.04em",
+        padding: "3px 8px",
+        borderRadius: "3px",
+      }}
+    >
+      {s.label}
+    </span>
+  );
+}
+
+function RoleGate({ onSelectRole }) {
+  const [pass, setPass] = useState("");
+  const [mode, setMode] = useState(null); // 'colaborador' | 'admin-pass'
+  const [err, setErr] = useState("");
+
+  function tryAdmin() {
+    if (pass === ADMIN_PASSWORD) {
+      onSelectRole("administrador");
+    } else {
+      setErr("Clave incorrecta.");
+    }
+  }
+
+  return (
+    <div style={{ background: COLORS.green, minHeight: "100vh" }} className="flex items-center justify-center px-5">
+      <div
+        className="w-full max-w-sm p-6"
+        style={{ background: COLORS.paper, borderRadius: "5px", border: `1px dashed ${COLORS.kraft}66` }}
+      >
+        <h1
+          style={{ fontFamily: "'Oswald', sans-serif", color: COLORS.green, fontSize: "1.3rem", letterSpacing: "0.02em" }}
+          className="uppercase mb-1"
+        >
+          Casa de Compra y Venta
+        </h1>
+        <p style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.75rem", color: COLORS.kraft }} className="mb-5">
+          Selecciona con qué rol vas a entrar
+        </p>
+
+        {mode !== "admin-pass" ? (
+          <div className="flex flex-col gap-3">
+            <button
+              onClick={() => onSelectRole("colaborador")}
+              className="flex items-center gap-2 px-4 py-3 justify-center"
+              style={{ background: COLORS.green, color: COLORS.paper, borderRadius: "3px", fontFamily: "'Oswald', sans-serif", letterSpacing: "0.03em" }}
+            >
+              <User size={16} /> Soy colaborador
+            </button>
+            <button
+              onClick={() => setMode("admin-pass")}
+              className="flex items-center gap-2 px-4 py-3 justify-center"
+              style={{ background: COLORS.mustard, color: COLORS.ink, borderRadius: "3px", fontFamily: "'Oswald', sans-serif", letterSpacing: "0.03em" }}
+            >
+              <ShieldCheck size={16} /> Soy administrador
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <label style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.75rem", color: COLORS.kraft }}>
+              Clave de administrador
+            </label>
+            <input
+              type="password"
+              autoFocus
+              value={pass}
+              onChange={(e) => setPass(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") tryAdmin(); }}
+              className="px-3 py-2 outline-none"
+              style={{ border: `1px solid ${COLORS.kraft}55`, borderRadius: "3px", background: "#fff" }}
+            />
+            {err && <p style={{ color: COLORS.brick, fontFamily: "'Space Mono', monospace", fontSize: "0.75rem" }}>{err}</p>}
+            <button
+              onClick={tryAdmin}
+              className="px-4 py-2"
+              style={{ background: COLORS.green, color: COLORS.paper, borderRadius: "3px", fontFamily: "'Oswald', sans-serif" }}
+            >
+              Entrar
+            </button>
+            <button
+              onClick={() => { setMode(null); setErr(""); setPass(""); }}
+              style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.75rem", color: COLORS.kraft }}
+            >
+              ← volver
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ProductTag({ producto, esAdmin, onDelete, onEdit }) {
+  const [idx, setIdx] = useState(0);
+  const [editando, setEditando] = useState(false);
+  const [borrador, setBorrador] = useState(producto);
+  const fotos = producto.fotos || [];
+  const prestamo = calcularPrestamo(producto);
+
+  function guardarEdicion() {
+    onEdit(producto.id, { ...borrador, valor: Number(borrador.valor) });
+    setEditando(false);
+  }
+
+  return (
+    <div
+      className="relative"
+      style={{
+        background: COLORS.paper,
+        border: `1px solid ${COLORS.kraft}55`,
+        borderRadius: "4px",
+        boxShadow: "0 3px 0 rgba(43,38,32,0.08), 0 8px 20px rgba(43,38,32,0.10)",
+        opacity: producto.estado !== "activo" ? 0.7 : 1,
+      }}
+    >
+      <div className="absolute -top-3 left-6 flex flex-col items-center">
+        <div style={{ width: 12, height: 12, borderRadius: "50%", background: COLORS.paperDark, border: `2px solid ${COLORS.kraft}` }} />
+        <svg width="2" height="14" style={{ marginTop: -2 }}>
+          <line x1="1" y1="0" x2="1" y2="14" stroke={COLORS.kraft} strokeWidth="2" strokeDasharray="1,2" />
+        </svg>
+      </div>
+
+      <div className="absolute right-3 top-3 z-10">
+        <Badge estado={producto.estado} />
+      </div>
+
+      <div className="p-4 pt-6">
+        {fotos.length > 0 ? (
+          <div className="relative mb-3">
+            <img src={fotos[idx]} alt={producto.descripcion} className="w-full h-44 object-cover" style={{ borderRadius: "3px", border: `1px solid ${COLORS.kraft}33` }} />
+            {fotos.length > 1 && (
+              <div className="absolute bottom-1.5 right-1.5 flex gap-1">
+                {fotos.map((_, i) => (
+                  <button key={i} onClick={() => setIdx(i)} aria-label={`Foto ${i + 1}`}
+                    style={{ width: 7, height: 7, borderRadius: "50%", background: i === idx ? COLORS.brick : "#fff", border: `1px solid ${COLORS.brick}` }} />
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="mb-3 flex items-center justify-center h-44" style={{ background: COLORS.paperDark, borderRadius: "3px", color: COLORS.kraft }}>
+            <ImagePlus size={28} />
+          </div>
+        )}
+
+        {!editando ? (
+          <>
+            <p style={{ fontFamily: "'Lora', serif", color: COLORS.ink, fontSize: "0.95rem", lineHeight: 1.35 }} className="mb-3 min-h-[2.5rem]">
+              {producto.descripcion}
+            </p>
+
+            <div className="flex items-center justify-between mb-2">
+              <Stamp>{formatCOP(producto.valor)} prestado</Stamp>
+              <span style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.72rem", color: COLORS.kraft }}>
+                {formatFecha(producto.fecha)}
+              </span>
+            </div>
+
+            {producto.estado === "activo" && (
+              <div className="mb-2 px-2 py-2" style={{ background: COLORS.paperDark, borderRadius: "3px" }}>
+                <p style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.72rem", color: COLORS.kraft }}>
+                  {prestamo.dias} día{prestamo.dias === 1 ? "" : "s"} · semana {prestamo.semanas} iniciada{prestamo.semanas === 1 ? "" : "s"} · interés {(TASA_SEMANAL * 100).toFixed(0)}%/semana: {formatCOP(prestamo.interes)}
+                </p>
+                <div className="mt-1">
+                  <Stamp color={COLORS.green} big>Total a pagar hoy: {formatCOP(prestamo.total)}</Stamp>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between pt-2" style={{ borderTop: `1px dashed ${COLORS.kraft}55` }}>
+              <span style={{ fontFamily: "'Oswald', sans-serif", fontSize: "0.78rem", color: COLORS.green, letterSpacing: "0.04em" }}>
+                DEJA: {producto.vendedor.toUpperCase()}
+              </span>
+              {esAdmin && (
+                <div className="flex gap-2">
+                  <button onClick={() => { setBorrador(producto); setEditando(true); }} title="Editar" style={{ color: COLORS.green }}>
+                    <Pencil size={15} />
+                  </button>
+                  <button onClick={() => onDelete(producto.id)} title="Eliminar" style={{ color: COLORS.brick }}>
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <input value={borrador.vendedor} onChange={(e) => setBorrador({ ...borrador, vendedor: e.target.value })}
+              className="px-2 py-1 text-sm" style={{ border: `1px solid ${COLORS.kraft}55`, borderRadius: "3px" }} placeholder="Nombre" />
+            <textarea value={borrador.descripcion} onChange={(e) => setBorrador({ ...borrador, descripcion: e.target.value })}
+              rows={2} className="px-2 py-1 text-sm resize-none" style={{ border: `1px solid ${COLORS.kraft}55`, borderRadius: "3px" }} placeholder="Descripción" />
+            <input type="number" value={borrador.valor} onChange={(e) => setBorrador({ ...borrador, valor: e.target.value })}
+              className="px-2 py-1 text-sm" style={{ border: `1px solid ${COLORS.kraft}55`, borderRadius: "3px" }} placeholder="Valor" />
+            <select value={borrador.estado} onChange={(e) => setBorrador({ ...borrador, estado: e.target.value })}
+              className="px-2 py-1 text-sm" style={{ border: `1px solid ${COLORS.kraft}55`, borderRadius: "3px" }}>
+              <option value="activo">Activo (en garantía)</option>
+              <option value="recuperado">Recuperado (pagó)</option>
+              <option value="vendido">Vendido / rematado</option>
+            </select>
+            <div className="flex gap-2 mt-1">
+              <button onClick={guardarEdicion} className="px-3 py-1 text-sm" style={{ background: COLORS.green, color: COLORS.paper, borderRadius: "3px" }}>Guardar</button>
+              <button onClick={() => setEditando(false)} className="px-3 py-1 text-sm" style={{ background: COLORS.paperDark, color: COLORS.ink, borderRadius: "3px" }}>Cancelar</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function hoyISO() {
+  const d = new Date();
+  const tz = d.getTimezoneOffset() * 60000;
+  return new Date(d - tz).toISOString().slice(0, 10);
+}
+
+function fileToDataUrl(file, maxWidth = 900, quality = 0.75) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("No se pudo leer la imagen"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Imagen inválida"));
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / img.width);
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width * scale;
+        canvas.height = img.height * scale;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function FormularioRegistro({ onGuardar }) {
+  const [guardando, setGuardando] = useState(false);
+  const [form, setForm] = useState({ vendedor: "", descripcion: "", valor: "", fecha: hoyISO(), fotos: [] });
+  const [formError, setFormError] = useState("");
+  const [urlFoto, setUrlFoto] = useState("");
+
+  async function handleArchivo(e) {
+    const files = Array.from(e.target.files || []).slice(0, MAX_PHOTOS - form.fotos.length);
+    if (files.length === 0) return;
+    try {
+      const nuevas = await Promise.all(files.map(fileToDataUrl));
+      setForm((prev) => ({ ...prev, fotos: [...prev.fotos, ...nuevas].slice(0, MAX_PHOTOS) }));
+      setFormError("");
+    } catch (err) {
+      setFormError("No se pudo cargar esa foto. Prueba con el link.");
+    }
+    e.target.value = "";
+  }
+
+  function agregarFotoUrl() {
+    const url = urlFoto.trim();
+    if (!url) return;
+    if (!/^https?:\/\//i.test(url)) {
+      setFormError("El link de la foto debe empezar con http:// o https://");
+      return;
+    }
+    if (form.fotos.length >= MAX_PHOTOS) return;
+    setFormError("");
+    setForm((prev) => ({ ...prev, fotos: [...prev.fotos, url] }));
+    setUrlFoto("");
+  }
+
+  function quitarFoto(i) {
+    setForm((prev) => ({ ...prev, fotos: prev.fotos.filter((_, idx) => idx !== i) }));
+  }
+
+  async function submit() {
+    setFormError("");
+    if (!form.vendedor.trim() || !form.descripcion.trim() || !form.valor || !form.fecha) {
+      setFormError("Completa nombre, descripción, valor y fecha.");
+      return;
+    }
+    if (Number(form.valor) <= 0) {
+      setFormError("El valor debe ser mayor a cero.");
+      return;
+    }
+    setGuardando(true);
+    await onGuardar({
+      id: `p_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      vendedor: form.vendedor.trim(),
+      descripcion: form.descripcion.trim(),
+      valor: Number(form.valor),
+      fotos: form.fotos,
+      fecha: new Date(form.fecha + "T00:00:00").toISOString(),
+      estado: "activo",
+    });
+    setForm({ vendedor: "", descripcion: "", valor: "", fecha: hoyISO(), fotos: [] });
+    setGuardando(false);
+  }
+
+  return (
+    <div className="mb-10 p-5"
+      style={{ background: COLORS.paper, borderRadius: "4px", border: `1px dashed ${COLORS.kraft}66`, boxShadow: "0 6px 18px rgba(43,38,32,0.08)" }}>
+      <h2 style={{ fontFamily: "'Oswald', sans-serif", color: COLORS.green, letterSpacing: "0.03em", fontSize: "1rem" }} className="mb-4 uppercase">
+        Registrar producto recibido
+      </h2>
+
+      <div className="grid sm:grid-cols-3 gap-4 mb-4">
+        <div>
+          <label style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.75rem", color: COLORS.kraft }}>
+            Nombre de quien deja el producto
+          </label>
+          <input value={form.vendedor} onChange={(e) => setForm({ ...form, vendedor: e.target.value })}
+            placeholder="Ej: Marta Gómez" className="w-full mt-1 px-3 py-2 outline-none"
+            style={{ background: "#fff", border: `1px solid ${COLORS.kraft}55`, borderRadius: "3px", fontFamily: "'Lora', serif" }} />
+        </div>
+        <div>
+          <label style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.75rem", color: COLORS.kraft }}>
+            Valor prestado (COP)
+          </label>
+          <input type="number" min="0" value={form.valor} onChange={(e) => setForm({ ...form, valor: e.target.value })}
+            placeholder="Ej: 1000000" className="w-full mt-1 px-3 py-2 outline-none"
+            style={{ background: "#fff", border: `1px solid ${COLORS.kraft}55`, borderRadius: "3px", fontFamily: "'Space Mono', monospace" }} />
+        </div>
+        <div>
+          <label style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.75rem", color: COLORS.kraft }}>
+            Fecha en que se deja
+          </label>
+          <input type="date" value={form.fecha} onChange={(e) => setForm({ ...form, fecha: e.target.value })}
+            className="w-full mt-1 px-3 py-2 outline-none"
+            style={{ background: "#fff", border: `1px solid ${COLORS.kraft}55`, borderRadius: "3px", fontFamily: "'Space Mono', monospace" }} />
+        </div>
+      </div>
+
+      <div className="mb-4">
+        <label style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.75rem", color: COLORS.kraft }}>
+          Descripción del producto
+        </label>
+        <textarea value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })}
+          placeholder="Ej: iPhone 17 Pro Max, 256GB, estado excelente" rows={2}
+          className="w-full mt-1 px-3 py-2 outline-none resize-none"
+          style={{ background: "#fff", border: `1px solid ${COLORS.kraft}55`, borderRadius: "3px", fontFamily: "'Lora', serif" }} />
+      </div>
+
+      <div className="mb-4">
+        <label style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.75rem", color: COLORS.kraft }}>
+          Fotos (máx. {MAX_PHOTOS})
+        </label>
+
+        <label
+          className="mt-1 flex items-center gap-2 px-3 py-2 cursor-pointer relative"
+          style={{ border: `1px dashed ${COLORS.kraft}88`, borderRadius: "3px", color: COLORS.kraft, opacity: form.fotos.length >= MAX_PHOTOS ? 0.5 : 1 }}
+        >
+          <Camera size={18} />
+          <span style={{ fontFamily: "'Oswald', sans-serif", fontSize: "0.85rem" }}>Tomar foto o elegir de galería</span>
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            multiple
+            disabled={form.fotos.length >= MAX_PHOTOS}
+            onChange={handleArchivo}
+            style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }}
+          />
+        </label>
+
+        <div className="flex items-center gap-2 my-2">
+          <div style={{ flex: 1, height: 1, background: `${COLORS.kraft}44` }} />
+          <span style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.68rem", color: COLORS.kraft }}>o pega un link</span>
+          <div style={{ flex: 1, height: 1, background: `${COLORS.kraft}44` }} />
+        </div>
+
+        <div className="flex gap-2">
+          <input
+            value={urlFoto}
+            onChange={(e) => setUrlFoto(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") agregarFotoUrl(); }}
+            placeholder="https://..."
+            disabled={form.fotos.length >= MAX_PHOTOS}
+            className="flex-1 px-3 py-2 outline-none text-sm"
+            style={{ background: "#fff", border: `1px solid ${COLORS.kraft}55`, borderRadius: "3px", fontFamily: "'Space Mono', monospace" }}
+          />
+          <button
+            onClick={agregarFotoUrl}
+            disabled={form.fotos.length >= MAX_PHOTOS}
+            className="px-3 py-2 flex items-center gap-1 text-sm shrink-0"
+            style={{ background: COLORS.green, color: COLORS.paper, borderRadius: "3px", fontFamily: "'Oswald', sans-serif", opacity: form.fotos.length >= MAX_PHOTOS ? 0.5 : 1 }}
+          >
+            <ImagePlus size={16} /> Agregar
+          </button>
+        </div>
+
+        {form.fotos.length > 0 && (
+          <div className="flex flex-wrap gap-2 mt-2">
+            {form.fotos.map((f, i) => (
+              <div key={i} className="relative">
+                <img src={f} alt="" className="w-16 h-16 object-cover" style={{ borderRadius: "3px", border: `1px solid ${COLORS.kraft}55` }} />
+                <button onClick={() => quitarFoto(i)} className="absolute -top-1.5 -right-1.5 rounded-full"
+                  style={{ background: COLORS.brick, color: "#fff", width: 16, height: 16, fontSize: 10 }}>
+                  <X size={11} className="mx-auto" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {formError && <p style={{ color: COLORS.brick, fontFamily: "'Space Mono', monospace", fontSize: "0.8rem" }} className="mb-3">{formError}</p>}
+
+      <button onClick={submit} disabled={guardando} className="flex items-center gap-2 px-5 py-2"
+        style={{ background: COLORS.green, color: COLORS.paper, fontFamily: "'Oswald', sans-serif", letterSpacing: "0.03em", borderRadius: "3px", opacity: guardando ? 0.7 : 1 }}>
+        {guardando && <Loader2 size={15} className="animate-spin" />}
+        {guardando ? "Guardando..." : "Dejar producto en venta"}
+      </button>
+      <p style={{ fontFamily: "'Space Mono', monospace", fontSize: "0.7rem", color: COLORS.kraft }} className="mt-2">
+        Por defecto sale la fecha de hoy, pero puedes cambiarla si el producto se dejó otro día. El interés (5% semanal) se calcula solo, a partir de esa fecha.
+      </p>
+    </div>
+  );
+}
+
+function CasaCompraVenta() {
+  const [role, setRole] = useState(null);
+  const [tab, setTab] = useState("registrar");
+  const [productos, setProductos] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [busqueda, setBusqueda] = useState("");
+  const ultimoIntento = useRef(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await window.storage.get(STORAGE_KEY, true);
+        if (res && res.value) setProductos(JSON.parse(res.value));
+      } catch (e) {
+        // catálogo vacío todavía
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  async function persist(nuevaLista, intento = 1) {
+    setProductos(nuevaLista);
+    ultimoIntento.current = nuevaLista;
+    try {
+      const res = await window.storage.set(STORAGE_KEY, JSON.stringify(nuevaLista), true);
+      if (!res) throw new Error("La respuesta de guardado vino vacía");
+      setError("");
+    } catch (e) {
+      if (intento < 2) {
+        await new Promise((r) => setTimeout(r, 500));
+        return persist(nuevaLista, intento + 1);
+      }
+      setError(`No se pudo guardar en el catálogo compartido (${e?.message || "error desconocido"}). Tus cambios quedan en pantalla pero no se han guardado; toca "Reintentar" o vuelve a intentarlo.`);
+    }
+  }
+
+  async function agregarProducto(nuevo) {
+    await persist([nuevo, ...productos]);
+  }
+
+  async function eliminarProducto(id) {
+    await persist(productos.filter((p) => p.id !== id));
+  }
+
+  async function editarProducto(id, cambios) {
+    await persist(productos.map((p) => (p.id === id ? { ...p, ...cambios } : p)));
+  }
+
+  if (!role) return <RoleGate onSelectRole={(r) => { setRole(r); setTab(r === "administrador" ? "catalogo" : "registrar"); }} />;
+
+  const esAdmin = role === "administrador";
+  const filtrados = productos.filter((p) => {
+    const q = busqueda.toLowerCase();
+    return p.descripcion.toLowerCase().includes(q) || p.vendedor.toLowerCase().includes(q);
+  });
+
+  return (
+    <div style={{ background: COLORS.paperDark, minHeight: "100vh", fontFamily: "'Lora', serif" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Space+Mono:wght@400;700&display=swap');
+      `}</style>
+
+      <header style={{ background: COLORS.green, borderBottom: `4px solid ${COLORS.mustard}` }} className="px-5 py-6">
+        <div className="max-w-5xl mx-auto flex items-center justify-between flex-wrap gap-3">
+          <div>
+            <h1 style={{ fontFamily: "'Oswald', sans-serif", fontWeight: 700, letterSpacing: "0.02em", color: COLORS.paper, fontSize: "1.7rem", textTransform: "uppercase" }}>
+              Casa de Compra y Venta
+            </h1>
+            <p style={{ color: COLORS.mustard, fontFamily: "'Space Mono', monospace", fontSize: "0.8rem" }}>
+              se compra · se vende · se deja en consignación
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <span style={{ background: esAdmin ? COLORS.mustard : COLORS.paper, color: COLORS.ink, fontFamily: "'Oswald', sans-serif", fontWeight: 600, padding: "6px 12px", borderRadius: "3px", fontSize: "0.8rem" }}>
+              {esAdmin ? "ADMINISTRADOR" : "COLABORADOR"}
+            </span>
+            <button onClick={() => setRole(null)} title="Cambiar de rol" style={{ color: COLORS.paper }}>
+              <LogOut size={18} />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-5xl mx-auto px-5 py-8">
+        <div className="flex gap-2 mb-6">
+          <button onClick={() => setTab("registrar")} className="px-4 py-2"
+            style={{ background: tab === "registrar" ? COLORS.green : COLORS.paperDark, color: tab === "registrar" ? COLORS.paper : COLORS.ink, fontFamily: "'Oswald', sans-serif", letterSpacing: "0.03em", borderRadius: "3px", fontSize: "0.85rem" }}>
+            Registrar producto
+          </button>
+          <button onClick={() => setTab("catalogo")} className="px-4 py-2"
+            style={{ background: tab === "catalogo" ? COLORS.green : COLORS.paperDark, color: tab === "catalogo" ? COLORS.paper : COLORS.ink, fontFamily: "'Oswald', sans-serif", letterSpacing: "0.03em", borderRadius: "3px", fontSize: "0.85rem" }}>
+            Ver catálogo ({productos.length})
+          </button>
+        </div>
+
+        {error && (
+          <div className="mb-4 px-4 py-3 text-sm flex items-center justify-between gap-3 flex-wrap" style={{ background: "#F4DCDC", color: COLORS.brick, borderRadius: "3px", fontFamily: "'Space Mono', monospace" }}>
+            <span>{error}</span>
+            <button
+              onClick={() => ultimoIntento.current && persist(ultimoIntento.current)}
+              className="px-3 py-1 shrink-0"
+              style={{ background: COLORS.brick, color: "#fff", borderRadius: "3px" }}
+            >
+              Reintentar
+            </button>
+          </div>
+        )}
+
+        {tab === "registrar" && <FormularioRegistro onGuardar={agregarProducto} />}
+
+        {tab === "catalogo" && (
+          <>
+            <div className="flex items-center gap-2 mb-5">
+              <Search size={16} style={{ color: COLORS.kraft }} />
+              <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
+                placeholder="Buscar por producto o por quién lo dejó..."
+                className="flex-1 px-3 py-2 outline-none"
+                style={{ background: "#fff", border: `1px solid ${COLORS.kraft}44`, borderRadius: "3px", fontFamily: "'Lora', serif" }} />
+            </div>
+
+            {loading ? (
+              <div className="flex items-center gap-2 py-10 justify-center" style={{ color: COLORS.kraft }}>
+                <Loader2 size={18} className="animate-spin" /> Cargando catálogo...
+              </div>
+            ) : filtrados.length === 0 ? (
+              <div className="text-center py-14" style={{ color: COLORS.kraft, fontFamily: "'Oswald', sans-serif", letterSpacing: "0.03em" }}>
+                <Tag size={26} className="mx-auto mb-2" />
+                {productos.length === 0 ? "Aún no hay artículos registrados." : "Nada coincide con tu búsqueda."}
+              </div>
+            ) : (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 pt-2">
+                {filtrados.map((p) => (
+                  <ProductTag key={p.id} producto={p} esAdmin={esAdmin} onDelete={eliminarProducto} onEdit={editarProducto} />
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<CasaCompraVenta />);
+
+</script>
+</body>
+</html>
